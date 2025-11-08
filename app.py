@@ -1,0 +1,80 @@
+import sqlite3
+from flask import Flask, render_template, request, url_for, flash, redirect, abort
+from datetime import datetime
+
+app = Flask(__name__)
+app.config["SECRET_KEY"] = "dev-key"
+DB_FILE = "database.db"
+
+def get_db_connection():
+    conn = sqlite3.connect(DB_FILE)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+@app.route("/")
+def index():
+    conn = get_db_connection()
+    posts = conn.execute("SELECT id, created, title, content FROM posts ORDER BY created DESC").fetchall()
+    conn.close()
+    return render_template("index.html", posts=posts)
+
+@app.route("/post/<int:post_id>")
+def post_detail(post_id):
+    conn = get_db_connection()
+    post = conn.execute("SELECT id, created, title, content FROM posts WHERE id = ?", (post_id,)).fetchone()
+    conn.close()
+    if post is None:
+        abort(404)
+    return render_template("detail.html", post=post)
+
+@app.route("/create", methods=("GET","POST"))
+def create():
+    if request.method == "POST":
+        title = (request.form.get("title") or "").strip()
+        content = (request.form.get("content") or "").strip()
+        if not title or not content:
+            flash("Title and content are required.")
+            return render_template("create.html")
+        conn = get_db_connection()
+        conn.execute("INSERT INTO posts (title, content) VALUES (?, ?)", (title, content))
+        conn.commit()
+        conn.close()
+        flash("Post created!")
+        return redirect(url_for("index"))
+    return render_template("create.html")
+
+@app.route("/edit/<int:post_id>", methods=("GET","POST"))
+def edit(post_id):
+    conn = get_db_connection()
+    post = conn.execute("SELECT id, title, content FROM posts WHERE id = ?", (post_id,)).fetchone()
+    if post is None:
+        conn.close()
+        abort(404)
+
+    if request.method == "POST":
+        title = (request.form.get("title") or "").strip()
+        content = (request.form.get("content") or "").strip()
+        if not title or not content:
+            flash("Title and content are required.")
+        else:
+            conn.execute("UPDATE posts SET title=?, content=? WHERE id=?", (title, content, post_id))
+            conn.commit()
+            conn.close()
+            flash("Post updated!")
+            return redirect(url_for("post_detail", post_id=post_id))
+    conn.close()
+    return render_template("edit.html", post=post)
+
+@app.route("/delete/<int:post_id>", methods=("POST",))
+def delete(post_id):
+    conn = get_db_connection()
+    exists = conn.execute("SELECT id FROM posts WHERE id=?", (post_id,)).fetchone()
+    if exists:
+        conn.execute("DELETE FROM posts WHERE id=?", (post_id,))
+        conn.commit()
+        flash("Post deleted.")
+    conn.close()
+    return redirect(url_for("index"))
+
+if __name__ == "__main__":
+    app.run(debug=True)
